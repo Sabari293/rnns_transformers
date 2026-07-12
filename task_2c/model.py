@@ -1,0 +1,62 @@
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+import math
+
+# NOTE: You can assume the input is already updated with positional embeddings.
+class OneHotMultiHeadAttention(nn.Module):
+    def __init__(self, d_model, num_heads):
+        """
+        DO NOT MODIFY THE INIT FUNCTION
+        """
+        super().__init__()
+        assert d_model % num_heads == 0
+        self.num_heads = num_heads
+        self.d_k = d_model // num_heads
+
+        self.q_linear = nn.Linear(d_model, d_model)
+        self.k_linear = nn.Linear(d_model, d_model)
+        self.v_linear = nn.Linear(d_model, d_model)
+        self.out_proj = nn.Linear(d_model, d_model)
+
+    def forward(self, x):
+        """
+        Args:
+        x (torch.Tensor): The input sequence embeddings. 
+            Shape: (Batch Size, Seq_Len, d_model) -> (B, T, D)
+
+        Returns:
+            tuple:
+                - output (torch.Tensor): The contextualized output embeddings after 
+                linear projection.
+                Shape: (Batch Size, Seq_Len, d_model) -> (B, T, D)
+                - attn_weights (torch.Tensor): The normalized attention scores 
+                representing token-to-token relationships across all heads.
+                Shape: (Batch Size, num_heads, Seq_Len, Seq_Len) -> (B, H, T, T)
+        """
+        B, T, D = x.shape
+        # print(B,T,D)
+        # print(self.q_linear(x).shape)
+
+        Q = self.q_linear(x).view(B, T, self.num_heads, self.d_k).transpose(1, 2)
+        K = self.k_linear(x).view(B, T, self.num_heads, self.d_k).transpose(1, 2)
+        V = self.v_linear(x).view(B, T, self.num_heads, self.d_k).transpose(1, 2)
+        # print("yes")
+        # print(Q.shape,K.shape,V.shape)
+        mask = torch.tril(torch.ones(T, T)).to(x.device)
+        mask = mask.unsqueeze(0).unsqueeze(0)  # (1,1,T,T)
+        d_k = Q.size(-1)
+        #print(Q.shape,K.shape)
+        scores = torch.matmul(Q, K.transpose(-2,-1)) / math.sqrt(d_k)
+        #print(scores.shape,mask.shape)
+        m=torch.nn.functional.one_hot(torch.argmax(scores,dim=-1),num_classes=T)
+        #print(m.shape)
+        
+        if mask is not None:
+            scores = scores.masked_fill(m == 0, -1e9)#1
+
+        attn = torch.softmax(scores, dim=-1)
+        output = torch.matmul(attn, V)
+        out = output.transpose(1, 2).contiguous().view(B, T, D)
+        return self.out_proj(out), attn
+        raise NotImplementedError('Function is not implemented')
